@@ -1,0 +1,299 @@
+/* Mohamed Mounir — Nubian archive
+   Static site: reads data.json, renders albums by year, plays from
+   YouTube / SoundCloud / Spotify embeds. No build step, no dependencies. */
+(() => {
+  'use strict';
+
+  const $ = (s, r = document) => r.querySelector(s);
+  const state = { albums: [], q: '', sort: 'year-asc', src: 'all', era: 'all', open: null };
+
+  /* ---------- helpers ---------- */
+  const pad = n => String(n).padStart(2, '0');
+  const fmt = d => {
+    const v = parseFloat(d);
+    if (!v || Number.isNaN(v)) return '—';
+    const m = Math.floor(v / 60), s = Math.round(v % 60);
+    return `${m}:${pad(s === 60 ? 0 : s)}`;
+  };
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c =>
+    ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+  const vid = url => {
+    const m = /(?:v=|youtu\.be\/|embed\/)([\w-]{11})/.exec(url || '');
+    return m ? m[1] : null;
+  };
+  const spid = url => {
+    const m = /track\/([A-Za-z0-9]+)/.exec(url || '');
+    return m ? m[1] : null;
+  };
+
+  /* per-track playable sources, in order of preference */
+  function sources(t) {
+    const out = [];
+    if (t.sc) out.push({ k: 'sc', label: 'SoundCloud', kind: 'sc' });
+    if (t.yt) out.push({ k: 'yt', label: 'YouTube', kind: 'yt', official: t.yt_class === 'official' });
+    if (t.sp) out.push({ k: 'sp', label: 'Spotify', kind: 'sp' });
+    return out;
+  }
+  const externalLinks = t => [
+    t.sp && { label: 'Spotify', url: t.sp },
+    t.ap && { label: 'Apple', url: t.ap },
+    t.dz && { label: 'Deezer', url: t.dz },
+    t.ag && { label: 'Anghami', url: t.ag },
+    t.mw && { label: 'Mawaly', url: t.mw },
+    t.ng && { label: 'Nogomi', url: t.ng },
+    t.mb && { label: 'MusicBrainz', url: t.mb }
+  ].filter(Boolean);
+
+  function embed(t, kind) {
+    if (kind === 'yt') {
+      const id = vid(t.yt);
+      return id ? { url: `https://www.youtube.com/embed/${id}?autoplay=1&rel=0`, cls: 'yt' } : null;
+    }
+    if (kind === 'sc') {
+      const u = encodeURIComponent(t.sc);
+      return { url: `https://w.soundcloud.com/player/?url=${u}&color=%23e2a33c&auto_play=true&hide_related=true&show_comments=false&show_user=true&show_reposts=false&visual=false`, cls: 'sc' };
+    }
+    if (kind === 'sp') {
+      const id = spid(t.sp);
+      return id ? { url: `https://open.spotify.com/embed/track/${id}?theme=0`, cls: 'sp' } : null;
+    }
+    return null;
+  }
+
+  /* Nubian-pattern placeholder for the 11 albums with no artwork */
+  function placeholder(name) {
+    const ch = (name || '؟').trim().charAt(0);
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400">
+      <rect width="400" height="400" fill="#0d3b47"/>
+      <g fill="#2fb3b8" opacity=".22">
+        <path d="M0 400L100 200l100 200z"/><path d="M200 400L300 200l100 200z"/>
+      </g>
+      <g fill="#e2a33c" opacity=".9">
+        <path d="M60 120l40 70H20z"/><path d="M300 120l40 70h-80z"/>
+      </g>
+      <g fill="#c4563c" opacity=".85"><rect x="0" y="360" width="400" height="40"/></g>
+      <text x="200" y="230" font-size="130" text-anchor="middle" fill="#f3e6cf"
+        font-family="serif" opacity=".92">${esc(ch)}</text>
+    </svg>`;
+    return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+  }
+
+  const RT = { album:'ألبوم', single:'سينجل', ep:'إصدار قصير', compilation:'تجميعة',
+               platform_compilation:'قائمة تجميعية', unknown:'غير معروف' };
+  const rtLabel = a => RT[a.release_type] || a.release_type || 'غير معروف';
+  const coverOf = a => a.cover ? a.cover : placeholder(a.album);
+  const thumbOf = a => a.thumb || coverOf(a);
+
+  /* ---------- filtering ---------- */
+  function visible() {
+    const q = state.q.trim().toLowerCase();
+    let list = state.albums.filter(a => {
+      if (state.era !== 'all') {
+        if (a.year == null) return false;
+        if (state.era === 'unknown' ? true : String(a.year).slice(0, 3) + '0' !== state.era) return false;
+      }
+      if (state.src !== 'all' && !a.tracks.some(t => t[state.src])) return false;
+      if (!q) return true;
+      return a.album.toLowerCase().includes(q) ||
+        a.tracks.some(t => (t.title + ' ' + t.title_arabic).toLowerCase().includes(q));
+    });
+    const by = {
+      'year-asc': (a, b) => (a.year ?? 9999) - (b.year ?? 9999) || a.album.localeCompare(b.album, 'ar'),
+      'year-desc': (a, b) => (b.year ?? -1) - (a.year ?? -1) || a.album.localeCompare(b.album, 'ar'),
+      'name': (a, b) => a.album.localeCompare(b.album, 'ar'),
+      'tracks': (a, b) => b.tracks.length - a.tracks.length
+    };
+    return list.sort(by[state.sort]);
+  }
+
+  /* ---------- render ---------- */
+  function renderEras() {
+    const decs = [...new Set(state.albums.filter(a => a.year).map(a => String(a.year).slice(0, 3) + '0'))].sort();
+    const html = ['<button class="era is-on" data-era="all">كل العقود</button>']
+      .concat(decs.map(d => `<button class="era" data-era="${d}">${d}s</button>`))
+      .join('');
+    $('#eraRow').innerHTML = html;
+    $('#eraRow').addEventListener('click', e => {
+      const b = e.target.closest('[data-era]'); if (!b) return;
+      state.era = b.dataset.era;
+      [...$('#eraRow').children].forEach(c => c.classList.toggle('is-on', c === b));
+      render();
+    });
+  }
+
+  function render() {
+    const list = visible();
+    const tracks = list.reduce((n, a) => n + a.tracks.length, 0);
+    $('#resultCount').textContent = `${list.length} ألبوم · ${tracks} أغنية`;
+    $('#empty').hidden = list.length > 0;
+    $('#grid').innerHTML = list.map(a => {
+      const has = k => a.tracks.some(t => t[k]);
+      return `<button class="card" data-album="${a.id}" aria-label="${esc(a.album)}">
+        <div class="cover-wrap">
+          <img loading="lazy" src="${thumbOf(a)}" alt="غلاف ${esc(a.album)}" width="640" height="640">
+          ${a.year ? `<span class="year-badge">${a.year}</span>` : ''}
+        </div>
+        <div class="card-body">
+          <h3 class="card-title">${esc(a.album || 'مفردات وأغانٍ منفردة')}</h3>
+          <p class="card-sub">
+            <span class="pill">${a.tracks.length} أغنية</span>
+            ${a.release_type === 'single' ? '<span class="pill">سينجل</span>' : ''}
+            ${a.twin_of ? '<span class="pill">نسخة مترجمة</span>' : ''}
+            ${a.not_real ? '<span class="pill warn">تجميعة</span>' : ''}
+          </p>
+          <div class="srcdots" title="المصادر المتاحة">
+            <span class="dot ${has('sc') ? 'on sc' : ''}"></span>
+            <span class="dot ${has('yt') ? 'on yt' : ''}"></span>
+            <span class="dot ${has('sp') ? 'on sp' : ''}"></span>
+          </div>
+        </div>
+      </button>`;
+    }).join('');
+  }
+
+  /* ---------- modal ---------- */
+  function openAlbum(id) {
+    const a = state.albums.find(x => x.id === id);
+    if (!a) return;
+    state.open = id;
+    const srcs = { sc: 0, yt: 0, sp: 0 };
+    a.tracks.forEach(t => { if (t.sc) srcs.sc++; if (t.yt) srcs.yt++; if (t.sp) srcs.sp++; });
+
+    $('#mCover').src = coverOf(a);
+    $('#mCover').alt = `غلاف ${a.album}`;
+    $('#mYear').textContent = a.year ? `صدر ${a.year}` : 'سنة الإصدار غير مؤكدة';
+    $('#mTitle').textContent = a.album || 'مفردات وأغانٍ منفردة';
+    $('#mSub').textContent = `${a.tracks.length} أغنية · ${a.not_real ? 'قائمة تجميعية وليست إصدارًا أصليًا' : rtLabel(a)}` +
+      (a.twin_of ? ` · نسخة بالحروف اللاتينية من «${a.twin_of}»` : '');
+    $('#mBadges').innerHTML = [
+      srcs.sc ? `<span class="badge ochre">SoundCloud ${srcs.sc}</span>` : '',
+      srcs.yt ? `<span class="badge">YouTube ${srcs.yt}</span>` : '',
+      srcs.sp ? `<span class="badge">Spotify ${srcs.sp}</span>` : '',
+      a.twin_of ? `<span class="badge ochre">نسخة مترجمة من ${esc(a.twin_of)}</span>` : '',
+      a.not_real ? `<span class="badge warn">تجميعة غير رسمية</span>` : ''
+    ].join('');
+
+    $('#mTracks').innerHTML = a.tracks.map((t, i) => {
+      const ss = sources(t);
+      const btns = ss.map(s => `<button class="pbtn ${s.k}" data-play="${t.key}" data-kind="${s.k}"` +
+        `${s.official ? ' title="قناة رسمية"' : ''}>${s.label}${s.official ? '<span class="tick">·</span>' : ''}</button>`).join('');
+      // keep the row clean: one link out when there is a player, one labelled link when there isn't
+      const exts = externalLinks(t).filter(l => !ss.some(s => s.label.startsWith(l.label)));
+      const ext = btns
+        ? (exts.length ? `<a class="pbtn out" href="${exts[0].url}" target="_blank" rel="noopener noreferrer" title="${esc(exts[0].label)}">↗</a>` : '')
+        : (exts.length ? `<a class="pbtn out" href="${exts[0].url}" target="_blank" rel="noopener noreferrer">${esc(exts[0].label)} ↗</a>` : '');
+      return `<li>
+        <span class="tk-num">${i + 1}</span>
+        <div class="tk-main">
+          <div class="tk-title">${esc(t.title)}</div>
+          <div class="tk-sub">
+            ${t.provenance === 'soundcloud_discovery' ? '<span>غير مُدرج في الألبومات</span>' : ''}
+            ${t.has_lyrics ? '<span>· كلمات متاحة</span>' : ''}
+          </div>
+        </div>
+        <span class="tk-dur">${fmt(t.dur)}</span>
+        <div class="play-group">${btns || '<span class="tk-dur">لا مصدر</span>'}${ext}</div>
+      </li>`;
+    }).join('');
+
+    $('#modal').hidden = false;
+    document.body.style.overflow = 'hidden';
+    $('#modal .sheet').scrollTop = 0;
+    if (location.hash !== '#album/' + id) history.pushState(null, '', '#album/' + id);
+  }
+
+  function closeAlbum() {
+    $('#modal').hidden = true;
+    document.body.style.overflow = '';
+    state.open = null;
+    if (location.hash.startsWith('#album/')) history.pushState(null, '', location.pathname + location.search);
+  }
+
+  /* ---------- player dock ---------- */
+  function play(trackKey, kind) {
+    const a = state.albums.find(x => x.id === state.open) ||
+      state.albums.find(x => x.tracks.some(t => t.key === trackKey));
+    if (!a) return;
+    const t = a.tracks.find(x => x.key === trackKey);
+    if (!t) return;
+    const e = embed(t, kind);
+    if (!e) return;
+
+    $('#dCover').src = thumbOf(a);
+    $('#dTitle').textContent = t.title;
+    $('#dSub').textContent = `${a.album || 'مفردات'}${a.year ? ' · ' + a.year : ''} · ${fmt(t.dur)}`;
+    $('#dSrc').innerHTML = sources(t).map(s =>
+      `<button class="pbtn ${s.k} ${s.k === kind ? 'is-on' : ''}" data-play="${t.key}" data-kind="${s.k}">${s.label}</button>`
+    ).join('');
+    $('#dFrame').innerHTML = `<iframe class="${e.cls}" src="${e.url}" allow="autoplay; encrypted-media; fullscreen; picture-in-picture"
+      allowfullscreen loading="lazy" referrerpolicy="strict-origin-when-cross-origin" title="مشغّل الصوت"></iframe>`;
+    $('#dock').hidden = false;
+    document.body.style.paddingBottom = ($('#dock').offsetHeight + 12) + 'px';
+  }
+
+  function closeDock() {
+    $('#dock').hidden = true;
+    $('#dFrame').innerHTML = '';
+    document.body.style.paddingBottom = '';
+  }
+
+  /* ---------- wiring ---------- */
+  function boot(data) {
+    state.albums = data.albums;
+    const years = data.albums.map(a => a.year).filter(Boolean);
+    $('#sAlbums').textContent = data.albums.length;
+    $('#sTracks').textContent = data.counts.tracks;
+    $('#sYears').textContent = years.length ? `${Math.min(...years)}–${Math.max(...years)}` : '—';
+    $('#sCovered').textContent = data.counts.with_cover;
+
+    renderEras();
+    render();
+
+    $('#q').addEventListener('input', e => { state.q = e.target.value; render(); });
+    $('#sort').addEventListener('change', e => { state.sort = e.target.value; render(); });
+    document.querySelector('.chips').addEventListener('click', e => {
+      const b = e.target.closest('[data-src]'); if (!b) return;
+      state.src = b.dataset.src;
+      [...document.querySelectorAll('.chip')].forEach(c => c.classList.toggle('is-on', c === b));
+      render();
+    });
+
+    $('#grid').addEventListener('click', e => {
+      const card = e.target.closest('[data-album]');
+      if (card) openAlbum(card.dataset.album);
+    });
+
+    document.addEventListener('click', e => {
+      const p = e.target.closest('[data-play]');
+      if (p) { e.preventDefault(); play(p.dataset.play, p.dataset.kind); }
+      if (e.target.closest('[data-close]')) closeAlbum();
+      if (e.target.closest('#dClose')) closeDock();
+    });
+
+    document.addEventListener('keydown', e => {
+      if (e.key === 'Escape') { if (!$('#modal').hidden) closeAlbum(); else closeDock(); }
+    });
+
+    window.addEventListener('popstate', () => {
+      const m = /^#album\/(.+)$/.exec(location.hash);
+      if (m) openAlbum(m[1]); else if (!$('#modal').hidden) closeAlbum();
+    });
+    const m = /^#album\/(.+)$/.exec(location.hash);
+    if (m) openAlbum(m[1]);
+  }
+
+  // data.js sets window.ARCHIVE so the page also works when opened straight from disk;
+  // data.json is the fallback when only the JSON is present.
+  if (window.ARCHIVE) {
+    boot(window.ARCHIVE);
+  } else {
+    fetch('data.json')
+      .then(r => r.json())
+      .then(boot)
+      .catch(err => {
+        $('#grid').innerHTML = '<p class="empty">تعذّر تحميل البيانات. افتح الصفحة من خلال الاستضافة أو شغّل خادمًا محليًا.</p>';
+        console.error(err);
+      });
+  }
+})();
