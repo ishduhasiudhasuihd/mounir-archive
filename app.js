@@ -332,6 +332,8 @@
     state.albums = data.albums;
     const years = data.albums.map(a => a.year).filter(Boolean);
     $('#sAlbums').textContent = data.albums.length;
+    const _fc = $('#footCounts');
+    if (_fc) _fc.textContent = `${data.albums.length} ألبومًا و${data.counts.tracks} أغنية`;
     $('#sTracks').textContent = data.counts.tracks;
     $('#sYears').textContent = years.length ? `${Math.min(...years)}–${Math.max(...years)}` : '—';
     $('#sCovered').textContent = data.counts.with_cover;
