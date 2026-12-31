@@ -1,6 +1,6 @@
 # أرشيف محمد منير — Mounir Archive
 
-A single-page, static archive of Mohamed Mounir's catalogue: **85 albums and 665 songs,
+A single-page, static archive of Mohamed Mounir's catalogue: **85 albums and 657 songs,
 1977–2026**, browsable by year, with playback embedded from SoundCloud, YouTube, Spotify
 and Deezer, and lyrics that follow the song as it plays.
 
@@ -84,3 +84,8 @@ folder; `data.json` and `assets/` must keep their relative paths. See `DEPLOY.md
 ## عن روابط يوتيوب
 كل رابط يوتيوب معروض على أغنية هو فيديو لتلك الأغنية بعينها من قنواته الرسمية فقط، وقد طابقتُ عنوان كل فيديو مع عنوان الأغنية.
 الفيديوهات التي تكون ألبومًا كاملًا في فيديو واحد لا تُوضع على الأغاني (لأنها ستبدأ من أول الألبوم)؛ تُعرض بدلًا من ذلك كرابط «الألبوم كامل» في رأس صفحة الألبوم حيث توفّرها المنصّة.
+
+## إصدارات ليست له
+- ألبوم/إصدار **كداب** لأنوشكا: كل أغانيه مسجّلة باسمها على Apple؛ أُزيل بالكامل.
+- أغنية **مدينة في مصر** صدرت كحملة لـ«مدينة مصر» (Madinet Masr) فهي إعلان داخل «إعلانات منير».
+- أي «ألبوم» من أغنية واحدة تكرّر أغنية موجودة داخل ألبوم آخر يُدمج ولا يبقى إصدارًا مستقلًا.
