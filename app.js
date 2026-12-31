@@ -100,7 +100,8 @@
       }
       if (state.src !== 'all' && !a.tracks.some(t => t[state.src])) return false;
       if (!q) return true;
-      return a.album.toLowerCase().includes(q) ||
+      const aliases = (a.aka || []).join(' ').toLowerCase();
+      return a.album.toLowerCase().includes(q) || aliases.includes(q) ||
         a.tracks.some(t => (t.title + ' ' + t.title_arabic).toLowerCase().includes(q));
     });
     const by = {
@@ -113,10 +114,10 @@
       /* a search should lead with the album whose own name matches, then the
          ones that only contain a matching song */
       const rank = a => {
-        const n = a.album.toLowerCase();
-        if (n === q) return 0;
-        if (n.startsWith(q)) return 1;
-        if (n.includes(q)) return 2;
+        const names = [a.album, ...(a.aka || [])].map(s => (s || '').toLowerCase());
+        if (names.some(n => n === q)) return 0;
+        if (names.some(n => n.startsWith(q))) return 1;
+        if (names.some(n => n.includes(q))) return 2;
         return a.tracks.some(t => (t.title + ' ' + t.title_arabic).toLowerCase().includes(q)) ? 3 : 4;
       };
       return list.sort((x, y) => rank(x) - rank(y) || by[state.sort](x, y));
