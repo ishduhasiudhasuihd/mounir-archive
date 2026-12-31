@@ -84,7 +84,8 @@
   }
 
   const RT = { album:'ألبوم', single:'سينجل', ep:'إصدار قصير', compilation:'تجميعة',
-               platform_compilation:'قائمة تجميعية', unknown:'غير معروف' };
+               platform_compilation:'قائمة تجميعية', unknown:'غير معروف',
+               live:'نسخ لايف وريمكس', ads:'إعلانات', singles:'أغانٍ منفردة' };
   const rtLabel = a => RT[a.release_type] || a.release_type || 'غير معروف';
   const coverOf = a => a.cover ? a.cover : placeholder(a.album);
   const thumbOf = a => a.thumb || coverOf(a);
@@ -171,6 +172,15 @@
     $('#mTitle').textContent = a.album || 'مفردات وأغانٍ منفردة';
     $('#mSub').textContent = `${a.tracks.length} أغنية · ${a.not_real ? 'قائمة تجميعية وليست إصدارًا أصليًا' : rtLabel(a)}` +
       (a.twin_of ? ` · نسخة بالحروف اللاتينية من «${a.twin_of}»` : '');
+    const tl = a.track_links || {};
+    const albBar = $('#mAlbumLinks');
+    if (albBar) {
+      const bits = [];
+      if (tl.ag) bits.push(`<a class="alblink" href="${tl.ag}" target="_blank" rel="noopener">الألبوم كامل على Anghami</a>`);
+      if (tl.sc) bits.push(`<a class="alblink" href="${tl.sc}" target="_blank" rel="noopener">قائمة التشغيل على SoundCloud</a>`);
+      albBar.innerHTML = bits.join('');
+      albBar.hidden = !bits.length;
+    }
     $('#mBadges').innerHTML = [
       srcs.sc ? `<span class="badge ochre">SoundCloud ${srcs.sc}</span>` : '',
       srcs.yt ? `<span class="badge">YouTube ${srcs.yt}</span>` : '',

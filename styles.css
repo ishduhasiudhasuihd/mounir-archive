@@ -244,7 +244,7 @@ input:focus,select:focus,.chip:focus-visible,button:focus-visible{
 .dock-frame{max-width:1180px;margin:0 auto;padding:0 20px 14px}
 .dock-frame iframe{width:100%;border:0;border-radius:12px;background:#000;display:block}
 .dock-frame iframe.yt{height:200px}
-.dock-frame iframe.sc{height:110px}
+.dock-frame iframe.sc{height:180px}
 .dock-frame iframe.sp{height:152px}
 .dock-frame .no-embed{font-size:.85rem;color:#ffd7a0;padding:8px 0}
 
@@ -298,3 +298,17 @@ input:focus,select:focus,.chip:focus-visible,button:focus-visible{
 .lyr-body.plain p{text-align:center;opacity:.9}
 .lyr-empty{opacity:.6;font-size:.85rem;padding:.4rem 0}
 @media(max-width:640px){.lyr-body{max-height:26vh;font-size:.88rem;line-height:1.75}}
+
+/* album-page links: they open the whole album, so they live on the header */
+.albumbar { display: flex; flex-wrap: wrap; gap: .5rem; margin: .55rem 0 .2rem; }
+.albumbar[hidden] { display: none; }
+.alblink {
+  display: inline-flex; align-items: center; gap: .4rem;
+  padding: .38rem .8rem; border-radius: 999px;
+  background: rgba(196,138,58,.16); border: 1px solid rgba(150,104,40,.55);
+  color: #5d4318; font-weight: 600; font-size: .82rem; text-decoration: none;
+  transition: background .18s ease, transform .18s ease;
+}
+.alblink:hover { background: rgba(196,138,58,.3); color: #3f2d0f; transform: translateY(-1px); }
+.alblink::before { content: "↗"; opacity: .8; }
+

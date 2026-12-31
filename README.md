@@ -1,6 +1,6 @@
 # أرشيف محمد منير — Mounir Archive
 
-A single-page, static archive of Mohamed Mounir's catalogue: **85 albums and 660 songs,
+A single-page, static archive of Mohamed Mounir's catalogue: **85 albums and 665 songs,
 1977–2026**, browsable by year, with playback embedded from SoundCloud, YouTube, Spotify
 and Deezer, and lyrics that follow the song as it plays.
 
@@ -75,3 +75,12 @@ python3 -m http.server 8000
 
 Any static host works — GitHub Pages, Netlify, Cloudflare Pages, Surge. Upload the whole
 folder; `data.json` and `assets/` must keep their relative paths. See `DEPLOY.md`.
+
+## أرفف لا تُخلط بالإصدارات
+- **إعلانات منير** — كل الإعلانات في مكان واحد.
+- **نسخ لايف وريمكس** — النسخ الحيّة والريمكسات التي سُجّلت بعد الإصدار الأصلي بسنوات؛ لا تُوضع داخل ألبوم قديم.
+- **أغانٍ منفردة** — الأغاني التي لم تصدر داخل ألبوم.
+
+## عن روابط يوتيوب
+كل رابط يوتيوب معروض على أغنية هو فيديو لتلك الأغنية بعينها من قنواته الرسمية فقط، وقد طابقتُ عنوان كل فيديو مع عنوان الأغنية.
+الفيديوهات التي تكون ألبومًا كاملًا في فيديو واحد لا تُوضع على الأغاني (لأنها ستبدأ من أول الألبوم)؛ تُعرض بدلًا من ذلك كرابط «الألبوم كامل» في رأس صفحة الألبوم حيث توفّرها المنصّة.
