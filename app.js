@@ -32,6 +32,7 @@
     const out = [];
     if (t.sc) out.push({ k: 'sc', label: 'SoundCloud', kind: 'sc' });
     if (t.yt) out.push({ k: 'yt', label: 'YouTube', kind: 'yt', official: t.yt_class === 'official' });
+    if (t.dz) out.push({ k: 'dz', label: 'Deezer', kind: 'dz' });
     if (t.sp) out.push({ k: 'sp', label: 'Spotify', kind: 'sp' });
     return out;
   }
@@ -40,7 +41,6 @@
     t.ap && { label: 'Apple', url: t.ap },
     t.dz && { label: 'Deezer', url: t.dz },
     t.ag && { label: 'Anghami', url: t.ag },
-    t.mw && { label: 'Mawaly', url: t.mw },
     t.ng && { label: 'Nogomi', url: t.ng },
     t.mb && { label: 'MusicBrainz', url: t.mb }
   ].filter(Boolean);
@@ -48,11 +48,15 @@
   function embed(t, kind) {
     if (kind === 'yt') {
       const id = vid(t.yt);
-      return id ? { url: `https://www.youtube.com/embed/${id}?autoplay=1&rel=0`, cls: 'yt' } : null;
+      return id ? { url: `https://www.youtube.com/embed/${id}?autoplay=1&rel=0&enablejsapi=1&origin=${encodeURIComponent(location.origin)}`, cls: 'yt' } : null;
     }
     if (kind === 'sc') {
       const u = encodeURIComponent(t.sc);
       return { url: `https://w.soundcloud.com/player/?url=${u}&color=%23e2a33c&auto_play=true&hide_related=true&show_comments=false&show_user=true&show_reposts=false&visual=false`, cls: 'sc' };
+    }
+    if (kind === 'dz') {
+      const m = /track\/(\d+)/.exec(t.dz || '');
+      return m ? { url: `https://widget.deezer.com/widget/dark/track/${m[1]}?autoplay=true`, cls: 'dz' } : null;
     }
     if (kind === 'sp') {
       const id = spid(t.sp);
@@ -145,6 +149,7 @@
           <div class="srcdots" title="المصادر المتاحة">
             <span class="dot ${has('sc') ? 'on sc' : ''}"></span>
             <span class="dot ${has('yt') ? 'on yt' : ''}"></span>
+            <span class="dot ${has('dz') ? 'on dz' : ''}"></span>
             <span class="dot ${has('sp') ? 'on sp' : ''}"></span>
           </div>
         </div>
@@ -157,8 +162,8 @@
     const a = state.albums.find(x => x.id === id);
     if (!a) return;
     state.open = id;
-    const srcs = { sc: 0, yt: 0, sp: 0 };
-    a.tracks.forEach(t => { if (t.sc) srcs.sc++; if (t.yt) srcs.yt++; if (t.sp) srcs.sp++; });
+    const srcs = { sc: 0, yt: 0, sp: 0, dz: 0, ap: 0, ag: 0 };
+    a.tracks.forEach(t => { ['sc','yt','sp','dz','ap','ag'].forEach(k => { if (t[k]) srcs[k]++; }); });
 
     $('#mCover').src = coverOf(a);
     $('#mCover').alt = `غلاف ${a.album}`;
@@ -169,7 +174,10 @@
     $('#mBadges').innerHTML = [
       srcs.sc ? `<span class="badge ochre">SoundCloud ${srcs.sc}</span>` : '',
       srcs.yt ? `<span class="badge">YouTube ${srcs.yt}</span>` : '',
+      srcs.dz ? `<span class="badge">Deezer ${srcs.dz}</span>` : '',
       srcs.sp ? `<span class="badge">Spotify ${srcs.sp}</span>` : '',
+      srcs.ap ? `<span class="badge">Apple ${srcs.ap}</span>` : '',
+      srcs.ag ? `<span class="badge">Anghami ${srcs.ag}</span>` : '',
       a.twin_of ? `<span class="badge ochre">نسخة مترجمة من ${esc(a.twin_of)}</span>` : '',
       a.not_real ? `<span class="badge warn">تجميعة غير رسمية</span>` : ''
     ].join('');
@@ -210,6 +218,69 @@
     if (location.hash.startsWith('#album/')) history.pushState(null, '', location.pathname + location.search);
   }
 
+  /* ---------- lyrics, synced to whatever is playing ---------- */
+  const lyr = { lines: [], t: 0, idx: -1, timer: null };
+
+  function parseLRC(src) {
+    const out = [];
+    (src || '').split(/\r?\n/).forEach(line => {
+      const stamps = [...line.matchAll(/\[(\d+):(\d+(?:\.\d+)?)\]/g)];
+      if (!stamps.length) return;
+      const text = line.replace(/\[[^\]]*\]/g, '').trim();
+      if (!text) return;
+      stamps.forEach(s => out.push({ t: (+s[1]) * 60 + (+s[2]), text }));
+    });
+    return out.sort((a, b) => a.t - b.t);
+  }
+
+  function setLyrics(t) {
+    clearInterval(lyr.timer); lyr.idx = -1; lyr.t = 0;
+    const box = $('#dLyrics'), st = $('#dLyrState');
+    if (!box) return;
+    const synced = parseLRC(t.lsyn || '');
+    if (synced.length) {
+      lyr.lines = synced; box.classList.remove('plain');
+      box.innerHTML = synced.map((l, i) => `<p data-i="${i}">${esc(l.text)}</p>`).join('');
+      st.textContent = 'تتقدّم مع التشغيل';
+      lyr.timer = setInterval(() => { lyr.t += 0.5; paint(); }, 500);
+      paint();
+    } else if ((t.lyr || '').trim()) {
+      lyr.lines = []; box.classList.add('plain');
+      box.innerHTML = t.lyr.split(/\r?\n/).filter(x => x.trim())
+        .map(l => `<p>${esc(l)}</p>`).join('');
+      st.textContent = 'نص كامل بدون توقيت';
+    } else {
+      lyr.lines = []; box.classList.remove('plain');
+      box.innerHTML = '<p class="lyr-empty">لا توجد كلمات متاحة لهذه الأغنية.</p>';
+      st.textContent = '';
+    }
+    box.scrollTop = 0;
+  }
+
+  function paint() {
+    if (!lyr.lines.length) return;
+    let i = 0;
+    while (i < lyr.lines.length && lyr.lines[i].t <= lyr.t + 0.35) i++;
+    i = Math.max(0, i - 1);
+    if (i === lyr.idx) return;
+    lyr.idx = i;
+    const box = $('#dLyrics');
+    [...box.children].forEach((p, j) => p.classList.toggle('active', j === i));
+    const el = box.children[i];
+    if (el && el.scrollIntoView) el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }
+
+  // YouTube's iframe reports its own position, which keeps the words in step
+  window.addEventListener('message', e => {
+    if (typeof e.data !== 'string' || !/youtube/.test(e.origin || '')) return;
+    try {
+      const d = JSON.parse(e.data);
+      if (d.event === 'infoDelivery' && d.info && typeof d.info.currentTime === 'number') {
+        lyr.t = d.info.currentTime; paint();
+      }
+    } catch (_) { /* not ours */ }
+  });
+
   /* ---------- player dock ---------- */
   function play(trackKey, kind) {
     const a = state.albums.find(x => x.id === state.open) ||
@@ -228,11 +299,19 @@
     ).join('');
     $('#dFrame').innerHTML = `<iframe class="${e.cls}" src="${e.url}" allow="autoplay; encrypted-media; fullscreen; picture-in-picture"
       allowfullscreen loading="lazy" referrerpolicy="strict-origin-when-cross-origin" title="مشغّل الصوت"></iframe>`;
+    setLyrics(t);
     $('#dock').hidden = false;
     document.body.style.paddingBottom = ($('#dock').offsetHeight + 12) + 'px';
+    const ifr = $('#dFrame iframe');
+    if (ifr && e.cls === 'yt') {
+      setTimeout(() => {
+        try { ifr.contentWindow.postMessage('{"event":"listening","id":"archive","channel":"widget"}', '*'); } catch (_) {}
+      }, 900);
+    }
   }
 
   function closeDock() {
+    clearInterval(lyr.timer); lyr.lines = []; lyr.idx = -1;
     $('#dock').hidden = true;
     $('#dFrame').innerHTML = '';
     document.body.style.paddingBottom = '';
@@ -269,6 +348,14 @@
       if (p) { e.preventDefault(); play(p.dataset.play, p.dataset.kind); }
       if (e.target.closest('[data-close]')) closeAlbum();
       if (e.target.closest('#dClose')) closeDock();
+      const tg = e.target.closest('#dLyrToggle');
+      if (tg) {
+        const box = $('#dLyrics');
+        box.classList.toggle('is-hidden');
+        const hidden = box.classList.contains('is-hidden');
+        tg.textContent = hidden ? 'إظهار' : 'إخفاء';
+        tg.setAttribute('aria-expanded', String(!hidden));
+      }
     });
 
     document.addEventListener('keydown', e => {
