@@ -109,6 +109,18 @@
       'name': (a, b) => a.album.localeCompare(b.album, 'ar'),
       'tracks': (a, b) => b.tracks.length - a.tracks.length
     };
+    if (q) {
+      /* a search should lead with the album whose own name matches, then the
+         ones that only contain a matching song */
+      const rank = a => {
+        const n = a.album.toLowerCase();
+        if (n === q) return 0;
+        if (n.startsWith(q)) return 1;
+        if (n.includes(q)) return 2;
+        return a.tracks.some(t => (t.title + ' ' + t.title_arabic).toLowerCase().includes(q)) ? 3 : 4;
+      };
+      return list.sort((x, y) => rank(x) - rank(y) || by[state.sort](x, y));
+    }
     return list.sort(by[state.sort]);
   }
 
