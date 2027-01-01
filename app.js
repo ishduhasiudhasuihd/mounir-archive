@@ -91,8 +91,23 @@
   const thumbOf = a => a.thumb || coverOf(a);
 
   /* ---------- filtering ---------- */
+  const norm = x => (x || '').toString().toLowerCase()
+    .replace(/[\u064B-\u0652\u0640]/g, '')
+    .replace(/[\u0623\u0625\u0622]/g, '\u0627').replace(/\u0649/g, '\u064A')
+    .replace(/\u0629/g, '\u0647').replace(/\s+/g, ' ').trim();
+
+  // Latin typing should find Arabic names: «Shababeek» -> «شبابيك».
+  // Both sides collapse to a consonant skeleton so spelling variants meet.
+  const ARMAP = {'ا':'a','أ':'a','إ':'a','آ':'a','ب':'b','ت':'t','ة':'h','ث':'t','ج':'g','ح':'h','خ':'k',
+    'د':'d','ذ':'z','ر':'r','ز':'z','س':'s','ش':'sh','ص':'s','ض':'d','ط':'t','ظ':'z','ع':'','غ':'g',
+    'ف':'f','ق':'k','ك':'k','ل':'l','م':'m','ن':'n','ه':'h','و':'w','ي':'y','ى':'a','ئ':'y','ؤ':'w','ء':''};
+  function skel(x) {
+    const t = (x || '').toString().toLowerCase().split('').map(c => ARMAP[c] !== undefined ? ARMAP[c] : c).join('');
+    return t.replace(/[^a-z0-9]/g, '').replace(/[aeiouy3'`]/g, '').replace(/(.)\1+/g, '$1');
+  }
+
   function visible() {
-    const q = state.q.trim().toLowerCase();
+    const q = norm(state.q);
     let list = state.albums.filter(a => {
       if (state.era !== 'all') {
         if (a.year == null) return false;
@@ -100,9 +115,17 @@
       }
       if (state.src !== 'all' && !a.tracks.some(t => t[state.src])) return false;
       if (!q) return true;
-      const aliases = (a.aka || []).join(' ').toLowerCase();
-      return a.album.toLowerCase().includes(q) || aliases.includes(q) ||
-        a.tracks.some(t => (t.title + ' ' + t.title_arabic).toLowerCase().includes(q));
+      const aliases = norm((a.aka || []).join(' '));
+      if (norm(a.album).includes(q) || aliases.includes(q) ||
+          a.tracks.some(t => norm(t.title + ' ' + t.title_arabic).includes(q))) return true;
+      // Latin fallback: compare consonant skeletons
+      if (/^[a-z0-9 ]+$/.test(q) && q.replace(/ /g, '').length >= 3) {
+        const qs = skel(q);
+        if (!qs) return false;
+        if (skel(a.album).includes(qs) || qs.includes(skel(a.album))) return true;
+        return a.tracks.some(t => skel(t.title_arabic || t.title).includes(qs));
+      }
+      return false;
     });
     const by = {
       'year-asc': (a, b) => (a.year ?? 9999) - (b.year ?? 9999) || a.album.localeCompare(b.album, 'ar'),
@@ -114,11 +137,11 @@
       /* a search should lead with the album whose own name matches, then the
          ones that only contain a matching song */
       const rank = a => {
-        const names = [a.album, ...(a.aka || [])].map(s => (s || '').toLowerCase());
+        const names = [a.album, ...(a.aka || [])].map(norm);
         if (names.some(n => n === q)) return 0;
         if (names.some(n => n.startsWith(q))) return 1;
         if (names.some(n => n.includes(q))) return 2;
-        return a.tracks.some(t => (t.title + ' ' + t.title_arabic).toLowerCase().includes(q)) ? 3 : 4;
+        return a.tracks.some(t => norm(t.title + ' ' + t.title_arabic).includes(q)) ? 3 : 4;
       };
       return list.sort((x, y) => rank(x) - rank(y) || by[state.sort](x, y));
     }
@@ -220,7 +243,7 @@
           <div class="tk-title">${esc(t.title)}</div>
           <div class="tk-sub">
             ${t.provenance === 'soundcloud_discovery' ? '<span>غير مُدرج في الألبومات</span>' : ''}
-            ${t.has_lyrics ? '<span>· كلمات متاحة</span>' : ''}
+            ${(t.lyr || t.lsyn) ? '<span>· كلمات متاحة</span>' : ''}
           </div>
         </div>
         <span class="tk-dur">${fmt(t.dur)}</span>
@@ -264,9 +287,14 @@
     if (synced.length) {
       lyr.lines = synced; box.classList.remove('plain');
       box.innerHTML = synced.map((l, i) => `<p data-i="${i}">${esc(l.text)}</p>`).join('');
-      st.textContent = 'تتقدّم مع التشغيل';
-      lyr.timer = setInterval(() => { lyr.t += 0.5; paint(); }, 500);
-      paint();
+      if (lyr.real) {
+        st.textContent = 'تتقدّم مع التشغيل';
+        lyr.timer = setInterval(() => { lyr.t += 0.5; paint(); }, 500);
+        paint();
+      } else {
+        // this player does not report its position: show the words, claim nothing
+        box.classList.add('plain'); st.textContent = 'الكلمات كاملة — التزامن غير متاح لهذا المشغّل';
+      }
     } else if ((t.lyr || '').trim()) {
       lyr.lines = []; box.classList.add('plain');
       box.innerHTML = t.lyr.split(/\r?\n/).filter(x => x.trim())
@@ -322,6 +350,7 @@
     ).join('');
     $('#dFrame').innerHTML = `<iframe class="${e.cls}" src="${e.url}" allow="autoplay; encrypted-media; fullscreen; picture-in-picture"
       allowfullscreen loading="lazy" referrerpolicy="strict-origin-when-cross-origin" title="مشغّل الصوت"></iframe>`;
+    lyr.real = (kind === 'yt');   // only YouTube reports a real playback position
     setLyrics(t);
     $('#dock').hidden = false;
     document.body.style.paddingBottom = ($('#dock').offsetHeight + 12) + 'px';
