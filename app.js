@@ -106,6 +106,64 @@
     return t.replace(/[^a-z0-9]/g, '').replace(/[aeiouy3'`]/g, '').replace(/(.)\1+/g, '$1');
   }
 
+
+  /* ---------- album photos: hover left/right on desktop, swipe on touch ---------- */
+  let sheetPhotos = [], sheetIdx = 0, sheetTouch = null;
+
+  function sheetGo(d) {
+    if (sheetPhotos.length < 2) return;
+    sheetIdx = ((sheetIdx + d) % sheetPhotos.length + sheetPhotos.length) % sheetPhotos.length;
+    $('#mCover').src = sheetPhotos[sheetIdx];
+    $('#mDots').querySelectorAll('i').forEach((x, i) => x.classList.toggle('on', i === sheetIdx));
+  }
+
+  function photoSet(el, i) {
+    const ph = (el.dataset.photos || '').split('|').filter(Boolean);
+    if (ph.length < 2) return false;
+    const n = ((i % ph.length) + ph.length) % ph.length;
+    el.dataset.pi = n;
+    const img = el.querySelector('img');
+    if (img && ph[n]) { img.src = ph[n]; }
+    el.querySelectorAll('.gdots i').forEach((d, j) => d.classList.toggle('on', j === n));
+    return true;
+  }
+
+  const zones = new WeakMap();
+  let swipe = null;
+  function bindPhotos() {
+    const grid = $('#grid');
+    grid.addEventListener('mousemove', e => {
+      const card = e.target.closest('.card');
+      if (!card) return;
+      const r = card.getBoundingClientRect();
+      const x = (e.clientX - r.left) / r.width;
+      const z = x < 0.38 ? -1 : x > 0.62 ? 1 : 0;
+      if (!z || zones.get(card) === z) return;
+      zones.set(card, z);
+      photoSet(card, (+card.dataset.pi || 0) + z);
+    });
+    grid.addEventListener('mouseout', e => {
+      const card = e.target.closest('.card');
+      if (card && !card.contains(e.relatedTarget)) zones.delete(card);
+    });
+    grid.addEventListener('touchstart', e => {
+      const card = e.target.closest('.card');
+      if (card && e.touches[0]) swipe = { card, x: e.touches[0].clientX };
+    }, { passive: true });
+    grid.addEventListener('touchend', e => {
+      if (!swipe) return;
+      const x1 = (e.changedTouches[0] || {}).clientX || 0;
+      const dx = x1 - swipe.x;
+      if (Math.abs(dx) > 26) {
+        photoSet(swipe.card, (+swipe.card.dataset.pi || 0) + (dx < 0 ? 1 : -1));
+        swipe.moved = true;
+        grid.dataset.swiped = '1';
+        setTimeout(() => { delete grid.dataset.swiped; }, 350);
+      }
+      swipe = null;
+    }, { passive: true });
+  }
+
   function visible() {
     const q = norm(state.q);
     let list = state.albums.filter(a => {
@@ -170,10 +228,12 @@
     $('#empty').hidden = list.length > 0;
     $('#grid').innerHTML = list.map(a => {
       const has = k => a.tracks.some(t => t[k]);
-      return `<button class="card" data-album="${a.id}" aria-label="${esc(a.album)}">
+      const ph = (a.photos && a.photos.length) ? a.photos : [coverOf(a)];
+      return `<button class="card" data-album="${a.id}" data-photos="${esc(ph.join('|'))}" data-pi="0" aria-label="${esc(a.album)}">
         <div class="cover-wrap">
           <img loading="lazy" src="${thumbOf(a)}" alt="غلاف ${esc(a.album)}" width="640" height="640">
           ${a.year ? `<span class="year-badge">${a.year}</span>` : ''}
+          ${ph.length > 1 ? `<span class="gdots">${ph.map((_, i) => `<i class="${i === 0 ? 'on' : ''}"></i>`).join('')}</span>` : ''}
         </div>
         <div class="card-body">
           <h3 class="card-title">${esc(a.album || 'مفردات وأغانٍ منفردة')}</h3>
@@ -202,8 +262,13 @@
     const srcs = { sc: 0, yt: 0, sp: 0, dz: 0, ap: 0, ag: 0 };
     a.tracks.forEach(t => { ['sc','yt','sp','dz','ap','ag'].forEach(k => { if (t[k]) srcs[k]++; }); });
 
-    $('#mCover').src = coverOf(a);
+    const mPh = (a.photos && a.photos.length) ? a.photos : [coverOf(a)];
+    sheetPhotos = mPh; sheetIdx = 0;
+    bindSheet();
+    $('#mCover').src = mPh[0];
     $('#mCover').alt = `غلاف ${a.album}`;
+    const dots = $('#mDots');
+    if (dots) dots.innerHTML = mPh.length > 1 ? mPh.map((_, i) => `<i class="${i === 0 ? 'on' : ''}"></i>`).join('') : '';
     $('#mYear').textContent = a.year ? `صدر ${a.year}` : 'سنة الإصدار غير مؤكدة';
     $('#mTitle').textContent = a.album || 'مفردات وأغانٍ منفردة';
     $('#mSub').textContent = `${a.tracks.length} أغنية · ${a.not_real ? 'قائمة تجميعية وليست إصدارًا أصليًا' : rtLabel(a)}` +
@@ -255,6 +320,24 @@
     document.body.style.overflow = 'hidden';
     $('#modal .sheet').scrollTop = 0;
     if (location.hash !== '#album/' + id) history.pushState(null, '', '#album/' + id);
+  }
+
+  function bindSheet() {
+    const img = $('#mCover');
+    if (!img || img.dataset.bound) return;
+    img.dataset.bound = '1';
+    img.addEventListener('click', e => {
+      const r = img.getBoundingClientRect();
+      sheetGo((e.clientX - r.left) / r.width < 0.5 ? -1 : 1);   // tap the left half for the previous photo
+    });
+    img.addEventListener('touchstart', e => { if (e.touches[0]) sheetTouch = e.touches[0].clientX; }, { passive: true });
+    img.addEventListener('touchend', e => {
+      const x1 = (e.changedTouches[0] || {}).clientX || 0;
+      if (sheetTouch !== null && Math.abs(x1 - sheetTouch) > 26) sheetGo(x1 < sheetTouch ? 1 : -1);
+      sheetTouch = null;
+    }, { passive: true });
+    $('#mPrev') && $('#mPrev').addEventListener('click', () => sheetGo(-1));
+    $('#mNext') && $('#mNext').addEventListener('click', () => sheetGo(1));
   }
 
   function closeAlbum() {
@@ -392,7 +475,9 @@
       render();
     });
 
+    bindPhotos();
     $('#grid').addEventListener('click', e => {
+      if ($('#grid').dataset.swiped) return;
       const card = e.target.closest('[data-album]');
       if (card) openAlbum(card.dataset.album);
     });
